@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "keepassmac-vault"
-version = "1.0.0"
+version = "1.1.0"
 description = "A local KeePass desktop client. Your vault, quietly at hand."
 requires-python = ">=3.12,<3.14"
 license = "GPL-3.0-or-later"

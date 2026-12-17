@@ -20,7 +20,7 @@ class Engine:
     def dispatch(self, request):
         command = request["command"]
         if command == "ping":
-            return {"version": "1.0.0", "protocol": 1}
+            return {"version": "1.1.0", "protocol": 1}
         if command in ("open", "create"):
             if command == "create":
                 vault = Vault.create(request["path"], request["password"])
@@ -86,14 +86,18 @@ class Engine:
         if command == "save":
             icon = request.get("icon")
             entry_id = vault.save_entry(
-                request.get("entry"), request["fields"], request.get("group", ""), icon
+                request.get("entry"),
+                request["fields"],
+                request.get("group", ""),
+                icon,
+                backup_count=request.get("backup_count", 1),
             )
             result = {"entry": entry_id}
             if icon is not None:
                 result["icon"] = icon_reference(vault.entry(entry_id))
             return result
         if command == "trash":
-            vault.recycle_entry(request["entry"])
+            vault.recycle_entry(request["entry"], backup_count=request.get("backup_count", 1))
             return {}
         raise VaultError("This command is not supported.")
 

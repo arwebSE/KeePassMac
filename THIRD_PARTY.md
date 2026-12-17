@@ -4,7 +4,9 @@ KeePassMac source is GPL-3.0-or-later. Dependency versions and hashes are pinned
 in `uv.lock`. The app bundles the relevant dependency license files under
 `KeePassMac.app/Contents/Resources/licenses/`.
 
-- PyKeePass — GPL-3.0, https://github.com/libkeepass/pykeepass
+- PyKeePass — GPL-3.0, https://github.com/libkeepass/pykeepass.
+  The release source archive includes the upstream PyKeePass 4.2.0 source
+  distribution. Its checksum is recorded in `uv.lock`.
 - filelock — Unlicense, https://github.com/tox-dev/filelock
 - CPython — Python Software Foundation license, https://www.python.org/
 - PyCryptodomex — BSD/public-domain components, https://www.pycryptodome.org/

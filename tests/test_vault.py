@@ -67,10 +67,38 @@ def test_edit_preserves_custom_fields_attachments_history_and_backup(vault):
     assert entry.is_custom_property_protected("my-custom-field")
     assert entry.attachments[0].binary == b"test attachment bytes"
     assert entry.history[-1].password == "old secret"
-    backups = list(vault.path.parent.glob(".*.keepassmac-backups/*.kdbx"))
-    assert len(backups) == 1
-    assert backups[0].read_bytes() == original
-    assert os.stat(backups[0]).st_mode & 0o077 == 0
+    backup = vault.path.with_suffix(".old.kdbx")
+    assert backup.read_bytes() == original
+    assert os.stat(backup).st_mode & 0o077 == 0
+
+
+def test_rolling_backups_respect_the_limit_and_keep_legacy_files(vault):
+    folder = vault.path.with_name(f".{vault.path.name}.keepassmac-backups")
+    folder.mkdir()
+    legacy = folder / "20261217T120011123456Z-1234abcd.kdbx"
+    legacy.write_bytes(vault.path.read_bytes())
+    backup = vault.path.with_suffix(".old.kdbx")
+
+    previous_versions = []
+    engine = Engine()
+    session = engine.dispatch(
+        {"command": "open", "path": str(vault.path), "password": PASSWORD, "read_only": False}
+    )["session"]
+    for i in range(4):
+        previous_versions.append(vault.path.read_bytes())
+        engine.dispatch(
+            {"command": "save", "session": session, "fields": {"title": str(i)}, "backup_count": 3}
+        )
+        assert backup.read_bytes() == previous_versions[-1]
+
+    archives = sorted(folder.glob("rolling-*.kdbx"), reverse=True)
+    assert [path.read_bytes() for path in archives] == previous_versions[-2:-4:-1]
+
+    previous = vault.path.read_bytes()
+    engine.dispatch({"command": "save", "session": session, "fields": {"title": "One backup"}})
+    assert backup.read_bytes() == previous
+    assert list(folder.iterdir()) == [legacy]
+    assert legacy.read_bytes() == previous_versions[0]
 
 
 def test_read_only_refuses_writes(vault):
@@ -215,8 +243,8 @@ def test_conflict_during_serialization_is_detected(vault, monkeypatch):
     original_backup = vault._backup
     changed = b"replacement from another writer"
 
-    def external_write():
-        original_backup()
+    def external_write(backup_count):
+        original_backup(backup_count)
         vault.path.write_bytes(changed)
 
     monkeypatch.setattr(vault, "_backup", external_write)

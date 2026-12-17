@@ -251,6 +251,7 @@ func decode<T: Decodable>(_ type: T.Type, _ value: Any) throws -> T {
 
 @MainActor
 final class VaultTab: ObservableObject, Identifiable {
+    @AppStorage("backupRetentionCount") private var backupRetentionCount = 1
     let id = UUID()
     let url: URL
     @Published var unlocked = false
@@ -390,7 +391,7 @@ final class VaultTab: ObservableObject, Identifiable {
         let token = generation
         defer { if token == generation { busy = false } }
         do {
-            var values: [String: Any] = ["fields": fields, "group": group]
+            var values: [String: Any] = ["fields": fields, "group": group, "backup_count": backupRetentionCount]
             if let id { values["entry"] = id }
             if let icon { values["icon"] = icon.payload }
             let result = try await call("save", values)
@@ -421,7 +422,7 @@ final class VaultTab: ObservableObject, Identifiable {
         let token = generation
         defer { if token == generation { busy = false } }
         do {
-            _ = try await call("trash", ["entry": selected])
+            _ = try await call("trash", ["entry": selected, "backup_count": backupRetentionCount])
             guard token == generation else { return }
             self.selected = nil
             await refresh()
@@ -934,7 +935,7 @@ struct VaultContent: View {
         } message: { Text(tab.error ?? "") }
         .confirmationDialog("Move this entry to the database recycle bin?", isPresented: $confirmTrash, titleVisibility: .visible) {
             Button("Move to Recycle Bin", role: .destructive) { Task { await tab.trash() } }
-        } message: { Text("The entry stays in the KDBX file. Use another KeePass client to restore it in this prototype.") }
+        } message: { Text("Use another KeePass client to restore this entry from the database recycle bin.") }
     }
 
     var unlockedView: some View {
@@ -1777,11 +1778,17 @@ struct KeePassMacApp: App {
 private struct VaultSettingsView: View {
     @AppStorage("openReadOnlyByDefault") private var openReadOnlyByDefault = false
     @AppStorage("lockAfterInactivity") private var lockAfterInactivity = false
+    @AppStorage("backupRetentionCount") private var backupRetentionCount = 1
 
     var body: some View {
         Form {
             Toggle("Open databases read-only by default", isOn: $openReadOnlyByDefault)
             Toggle("Lock after 5 minutes of inactivity", isOn: $lockAfterInactivity)
+            Picker("Backups per database", selection: $backupRetentionCount) {
+                ForEach([1, 3, 5, 10], id: \.self) { count in
+                    Text("\(count)").tag(count)
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 360)

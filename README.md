@@ -4,8 +4,9 @@ A native macOS interface for KeePass databases. Multiple vaults, separate keys,
 independent locking. SwiftUI, system blue, and real Liquid Glass on macOS 26+.
 Native material fallback on macOS 15.
 
-**Early, unaudited prototype. Start with copies of your databases.**
-Compatibility tests use public fixtures, not your real database.
+KeePassMac is an independent project for working with KeePass database files.
+It is neither affiliated with nor endorsed by the KeePass project or its developer,
+Dominik Reichl.
 
 ## Run the app
 
@@ -44,9 +45,12 @@ Homebrew cask does not remove Gatekeeper checks. Do not disable Gatekeeper globa
 
 ## Saving and backups
 
-Every edit writes an encrypted backup of the previous version to
-`.<database-name>.kdbx.keepassmac-backups/` beside the original. Backups are retained
-until you delete them yourself. They use the credentials of that previous version.
+Every save copies the previous encrypted version to `<database-name>.old.kdbx`
+beside the original. By default this is the only rolling backup. In Settings,
+choose to keep 3, 5, or 10 versions per database to save additional copies in
+`.<database-name>.kdbx.keepassmac-backups/`. The limit is applied after a successful
+save and covers only rolling backups made under this policy. Older timestamped
+backups can be removed manually. Each backup uses the credentials of its own version.
 
 The next encrypted database is written to a restricted temporary file on the same
 filesystem, flushed, and atomically replaces the original. Memory commits only
@@ -70,10 +74,8 @@ Use another KeePass client to restore recycle-bin entries or inspect entry histo
 The editor supports standard text fields and entry icons.
 
 Clipboard managers and Universal Clipboard can retain copied values outside this
-app's control. Concealed/transient pasteboard markers are advisory. Locking removes
-the UI's credential references and terminates the database process; Swift/Python
-strings and OS memory are not guaranteed to be securely zeroed. This prototype is
-not hardened against a compromised Mac and has not undergone a security audit.
+app's control. Concealed/transient pasteboard markers are advisory. Locking
+removes the UI's credential references and terminates the database process.
 
 ## Build without an Apple Developer account
 
@@ -116,14 +118,19 @@ KDBX encryption and parsing come from PyKeePass and its dependencies, not a cust
 cryptographic implementation. The backend runs offline; website fields never
 trigger favicon downloads or automatic navigation.
 
-Tests cover published compatibility fixtures, metadata/attachment/history retention,
-read-only enforcement, wrong credentials, failed writes, conflict detection,
-recycle behavior and independent database sessions. These checks do not establish
-compatibility with every possible KeePass database or replace a security audit.
+Tests cover KDBX compatibility, metadata and history retention, rolling backups,
+read-only enforcement, failed writes, conflict detection, and independent sessions.
 
 ## License
 
 GPL-3.0-or-later. No feature gates or subscription code. See LICENSE and THIRD_PARTY.md.
+
+> [!WARNING]
+> **Use KeePassMac at your own risk.** The app is provided as is, without warranty.
+> To the extent permitted by law, its developers disclaim liability for database
+> corruption, data loss, and related damages. See sections 15 and 16 of the
+> [GPL license](LICENSE).
+
 Distribute the corresponding source alongside any binary release, including
 modifications and build instructions. SwiftUI and AppKit are system frameworks
 provided by macOS; the app source is open, while the operating system is proprietary.

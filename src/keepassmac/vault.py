@@ -8,6 +8,7 @@ import copy
 import hashlib
 import io
 import os
+import re
 import secrets
 import stat
 import string
@@ -20,6 +21,8 @@ from filelock import FileLock, Timeout
 from lxml.etree import SubElement
 from pykeepass import PyKeePass, create_database
 from pykeepass.exceptions import CredentialsError, HeaderChecksumError, PayloadChecksumError
+
+ROLLING_ARCHIVE_NAME = re.compile(r"rolling-\d{8}T\d{12}Z-[0-9a-f]{8}\.kdbx")
 
 
 class VaultError(Exception):
@@ -159,7 +162,12 @@ class Vault:
         return entry
 
     def save_entry(
-        self, entry_id: str | None, fields: dict, group_id: str = "", icon: dict | None = None
+        self,
+        entry_id: str | None,
+        fields: dict,
+        group_id: str = "",
+        icon: dict | None = None,
+        backup_count: int = 1,
     ):
         if not fields.get("title", "").strip():
             raise VaultError("Give the entry a title.")
@@ -187,7 +195,7 @@ class Vault:
                 self._set_entry_icon(database, entry, icon)
             return str(entry.uuid)
 
-        return self._transaction(change)
+        return self._transaction(change, backup_count)
 
     @staticmethod
     def _set_entry_icon(database, entry, icon):
@@ -234,20 +242,22 @@ class Vault:
             current = SubElement(entry._element, "CustomIconUUID")
         current.text = icon_id
 
-    def recycle_entry(self, entry_id: str):
+    def recycle_entry(self, entry_id: str, backup_count: int = 1):
         def change(database):
             entry = database.find_entries(uuid=UUID(entry_id), first=True)
             if entry is None:
                 raise VaultError("This entry no longer exists.")
             database.trash_entry(entry)
 
-        self._transaction(change)
+        self._transaction(change, backup_count)
 
-    def _transaction(self, change):
+    def _transaction(self, change, backup_count: int):
         if self.read_only:
             raise VaultError(
                 "This vault was opened read-only. Lock and reopen it to enable editing."
             )
+        if type(backup_count) is not int or not 1 <= backup_count <= 10:
+            raise VaultError("Choose a backup limit between 1 and 10.")
         try:
             with FileLock(str(self.path) + ".keepassmac.lock", timeout=0):
                 self._check_unchanged()
@@ -256,23 +266,18 @@ class Vault:
                 output = io.BytesIO()
                 candidate.save(output)
                 payload = output.getvalue()
-                self._backup()
-                temporary = None
+                temporary = self._stage_file(payload)
                 try:
-                    fd, temporary = tempfile.mkstemp(prefix=".keepassmac-", dir=self.path.parent)
-                    with os.fdopen(fd, "wb") as stream:
-                        stream.write(payload)
-                        stream.flush()
-                        os.fsync(stream.fileno())
+                    self._check_unchanged()
+                    self._backup(backup_count)
                     self._check_unchanged()
                     os.replace(temporary, self.path)
-                    temporary = None
                 finally:
-                    if temporary:
-                        Path(temporary).unlink(missing_ok=True)
+                    temporary.unlink(missing_ok=True)
                 # Commit memory only after the encrypted file has been replaced successfully.
                 self.db = candidate
                 self._raw = payload
+                self._prune_archives(backup_count - 1)
                 return result
         except Timeout:
             raise VaultError(
@@ -292,19 +297,66 @@ class Vault:
                 "Lock and reopen the vault to load the newer version."
             )
 
-    def _backup(self):
-        folder = self.path.parent / ("." + self.path.name + ".keepassmac-backups")
-        folder.mkdir(mode=0o700, exist_ok=True)
-        if folder.is_symlink():
-            raise VaultError("The backup folder is a symbolic link. Saving was stopped.")
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        backup = folder / (stamp + "-" + secrets.token_hex(4) + ".kdbx")
-        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(self._raw)
-            stream.flush()
-            os.fsync(stream.fileno())
-        # Backups are intentionally retained; deleting old versions is a user decision.
+    @property
+    def _archive_folder(self):
+        return self.path.with_name(f".{self.path.name}.keepassmac-backups")
+
+    def _stage_file(self, data: bytes, *, folder: Path | None = None) -> Path:
+        fd, name = tempfile.mkstemp(prefix=".keepassmac-", dir=folder or self.path.parent)
+        path = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        return path
+
+    def _replace_backup(self, path: Path, data: bytes):
+        temporary = self._stage_file(data, folder=path.parent)
+        try:
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def _backup(self, backup_count: int):
+        backup = self.path.with_name(f"{self.path.stem}.old.kdbx")
+        try:
+            existing = backup.lstat()
+        except FileNotFoundError:
+            existing = None
+        if existing is not None and not stat.S_ISREG(existing.st_mode):
+            raise VaultError("The rolling backup location is not a regular file. Saving was stopped.")
+
+        if backup_count > 1 and existing is not None:
+            previous = backup.read_bytes()
+            if previous != self._raw:
+                folder = self._archive_folder
+                folder.mkdir(mode=0o700, exist_ok=True)
+                if folder.is_symlink():
+                    raise VaultError("The backup folder is a symbolic link. Saving was stopped.")
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+                archive = folder / f"rolling-{stamp}-{secrets.token_hex(4)}.kdbx"
+                self._replace_backup(archive, previous)
+        self._replace_backup(backup, self._raw)
+
+    def _prune_archives(self, keep: int):
+        folder = self._archive_folder
+        try:
+            if folder.is_symlink():
+                return
+            archives = sorted(
+                (path for path in folder.iterdir() if ROLLING_ARCHIVE_NAME.fullmatch(path.name)),
+                reverse=True,
+            )
+            for obsolete in archives[keep:]:
+                if stat.S_ISREG(obsolete.lstat().st_mode):
+                    obsolete.unlink()
+        except OSError:
+            # Retention is retried on the next save. The vault is already committed.
+            pass
 
     def close(self):
         self.db = None
