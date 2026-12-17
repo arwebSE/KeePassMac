@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.spec
+*.kdbx
+*.keyx
+*.key
+*.keepassmac.lock
+!tests/fixtures/*.kdbx
+!tests/fixtures/*.key
+!tests/fixtures/*.keyx
+.DS_Store
+*.dmg
+*.app/

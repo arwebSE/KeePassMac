@@ -1,0 +1,7 @@
+tests/fixtures/*.kdbx binary
+tests/fixtures/*.key binary
+tests/fixtures/*.keyx binary
+*.py text eol=lf
+*.swift text eol=lf
+*.md text eol=lf
+*.toml text eol=lf

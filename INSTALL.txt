@@ -1,0 +1,24 @@
+KeePassMac 0.1 — early prototype
+
+Apple Silicon · macOS 15+
+Liquid Glass on macOS 26+. Standard native materials on macOS 15.
+
+1. Drag KeePassMac into Applications.
+2. Open it. If macOS blocks the downloaded app, open System Settings →
+   Privacy & Security → Open Anyway, then confirm.
+3. Start with a COPY of your KDBX database. Choose Open read-only to inspect a database without editing it.
+4. Choose several KDBX files in the Open dialog to open them in separate tabs.
+
+This is an ad-hoc signed, non-notarized local build. No Apple Developer
+account, Python installation, Homebrew or subscription is needed to run it.
+Company-managed Macs may enforce policies that prevent opening it.
+
+The app has not been security-audited. Hardware challenge-response, browser
+autofill, vault merging, passkey operations and attachment/history viewing
+are not implemented. Use the original KeePass client as a fallback.
+
+Encrypted backups are retained beside your database before every edit.
+Avoid editing the same file concurrently in different clients/devices.
+
+Source and build instructions are in the accompanying source archive.
+License: GPL-3.0-or-later. See the bundled license and dependency notices.
