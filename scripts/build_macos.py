@@ -1,6 +1,7 @@
 """Build a self-contained native .app and optional DMG with ad-hoc signing only."""
 
 import argparse
+import hashlib
 import importlib.metadata
 import json
 import platform
@@ -91,7 +92,12 @@ def main():
     iconset = build / "KeePassMac.iconset"
     iconset.mkdir(exist_ok=True)
     run("xcrun", "swift", root / "scripts" / "icon.swift", iconset)
-    run("iconutil", "-c", "icns", iconset, "-o", resources / "KeePassMac.icns")
+    icon = build / "KeePassMac.icns"
+    run("iconutil", "-c", "icns", iconset, "-o", icon)
+    # Give changed artwork a new resource name so macOS can refresh cached app icons.
+    icon_digest = hashlib.sha256(icon.read_bytes()).hexdigest()[:12]
+    icon_name = f"KeePassMac-{icon_digest}.icns"
+    shutil.copyfile(icon, resources / icon_name)
     info = {
         "CFBundleName": "KeePassMac",
         "CFBundleDisplayName": "KeePassMac",
@@ -100,7 +106,7 @@ def main():
         "CFBundleVersion": version,
         "CFBundleShortVersionString": version,
         "CFBundlePackageType": "APPL",
-        "CFBundleIconFile": "KeePassMac.icns",
+        "CFBundleIconFile": icon_name,
         "LSMinimumSystemVersion": "15.0",
         "NSHighResolutionCapable": True,
         "CFBundleDocumentTypes": [

@@ -871,12 +871,30 @@ struct VaultTabPill: View {
     }
 }
 
+private struct AppIcon: View {
+    var size: CGFloat = 42
+
+    var body: some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .renderingMode(.original)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 struct WelcomeView: View {
     @EnvironmentObject var store: Store
 
     var body: some View {
         ContentUnavailableView {
-            Label("No Databases Open", systemImage: "lock")
+            Label {
+                Text("No Databases Open")
+            } icon: {
+                AppIcon(size: 80)
+            }
         } description: {
             Text("Choose one or more KeePass (.kdbx) files to open.")
         } actions: {
@@ -1412,13 +1430,9 @@ struct VaultCredentialsForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: creating ? "doc.badge.plus" : "lock.shield")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.blue)
-                    .frame(width: 34, height: 34)
-                    .background(.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                    .accessibilityHidden(true)
+            HStack(spacing: 6) {
+                AppIcon()
+                    .padding(.leading, -4)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(creating ? "New Database" : "Unlock Database")
@@ -1872,6 +1886,15 @@ private struct VaultSettingsView: View {
 
     var body: some View {
         Form {
+            HStack(spacing: 6) {
+                AppIcon()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("KeePassMac").font(.headline)
+                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                        Text("Version \(version)").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
             Toggle("Open databases read-only by default", isOn: $openReadOnlyByDefault)
             Toggle("Lock after 5 minutes of inactivity", isOn: $lockAfterInactivity)
             Picker("Backups per database", selection: $backupRetentionCount) {
