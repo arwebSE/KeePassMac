@@ -1860,6 +1860,12 @@ struct KeePassMacApp: App {
                 Button("Open databases…", action: store.openPanel).keyboardShortcut("o")
                 Button("Create vault…", action: store.createPanel).keyboardShortcut("n", modifiers: [.command, .shift])
             }
+            CommandGroup(replacing: .help) {
+                Button("KeePassMac on GitHub") {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/arwebSE/KeePassMac")!)
+                }
+                .keyboardShortcut("/", modifiers: [.command, .shift])
+            }
             CommandMenu("Vault") {
                 Button("Find Entries") { vaultSearch?.wrappedValue = true }
                     .keyboardShortcut("f")
