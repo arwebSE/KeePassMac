@@ -1573,8 +1573,8 @@ private struct EntryIconPicker: View {
     let original: VaultIconReference?
     @Binding var change: EntryIconChange?
     @Binding var importing: Bool
+    @Binding var importFailed: Bool
     @State private var showingChoices = false
-    @State private var importFailed = false
     private let columns = Array(repeating: GridItem(.fixed(30), spacing: 3), count: 9)
 
     private var reference: VaultIconReference? {
@@ -1587,25 +1587,26 @@ private struct EntryIconPicker: View {
     }
 
     var body: some View {
-        LabeledContent("Icon") {
-            HStack(spacing: 8) {
-                Button {
-                    showingChoices.toggle()
-                } label: {
-                    HStack(spacing: 6) {
-                        VaultIcon(image: preview, reference: reference, fallback: "key", size: 17)
-                        Text("Choose Icon…")
-                    }
-                }
-                .disabled(importing)
-                .popover(isPresented: $showingChoices, arrowEdge: .bottom) { choices }
+        Button {
+            showingChoices.toggle()
+        } label: {
+            HStack(spacing: 5) {
                 if importing {
-                    ProgressView().controlSize(.small)
-                } else if importFailed {
-                    Text("Couldn’t read this image.").font(.caption).foregroundStyle(.red)
+                    ProgressView().controlSize(.mini)
+                } else {
+                    VaultIcon(image: preview, reference: reference, fallback: "key", size: 15)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
             }
+            .frame(width: 29)
         }
+        .buttonStyle(.bordered)
+        .disabled(importing)
+        .accessibilityLabel("Choose entry icon")
+        .help("Choose entry icon")
+        .popover(isPresented: $showingChoices, arrowEdge: .bottom) { choices }
     }
 
     private var preview: CGImage? {
@@ -1697,38 +1698,32 @@ struct EditSheet: View {
     @State private var showPassword = false
     @State private var iconChange: EntryIconChange?
     @State private var importingIcon = false
+    @State private var iconImportFailed = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             Text(request.detail == nil ? "New Entry" : "Edit Entry")
-                .font(.title2.weight(.semibold))
-            Form {
-                TextField("Title", text: $title)
-                EntryIconPicker(tab: tab, original: request.detail?.icon, change: $iconChange, importing: $importingIcon)
-                TextField("Username", text: $username)
-                LabeledContent("Password") {
-                    HStack {
-                        if showPassword { TextField("Password", text: $password) }
-                        else { SecureField("Password", text: $password) }
-                        Button { showPassword.toggle() } label: { Image(systemName: showPassword ? "eye.slash" : "eye") }
-                        Button("Generate") {
-                            Task {
-                                if let result = try? await tab.call("generate"), let value = result["password"] as? String { password = value }
-                            }
-                        }
-                    }
-                }
-                TextField("Website", text: $url)
-                LabeledContent("Notes") { TextEditor(text: $notes).frame(height: 120).font(.body) }
-            }.formStyle(.grouped).disabled(tab.busy)
-            Text("Custom fields, attachments and history are preserved. An encrypted backup is saved before changes.")
-                .font(.caption).foregroundStyle(.secondary)
-            if let error = tab.error { Text(error).font(.callout).foregroundStyle(.red) }
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+
+            fields
+                .disabled(tab.busy)
+
+            if let error = tab.error ?? (iconImportFailed ? "Couldn’t read this image." : nil) {
+                Text(error)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
             HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(tab.busy)
                 Spacer()
                 if tab.busy { ProgressView().controlSize(.small) }
-                Button("Save entry") {
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(tab.busy)
+                Button("Save") {
                     Task {
                         if await tab.save(
                             id: request.detail?.id,
@@ -1739,18 +1734,99 @@ struct EditSheet: View {
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || tab.busy || importingIcon)
             }
-        }.padding(28).frame(width: 570)
-            .interactiveDismissDisabled(tab.busy)
-            .onAppear {
-                if let detail = request.detail {
-                    title = detail.title; username = detail.username; password = detail.password
-                    url = detail.url; notes = detail.notes
+        }
+        .padding(20)
+        .frame(width: 480)
+        .interactiveDismissDisabled(tab.busy)
+        .onAppear {
+            if let detail = request.detail {
+                title = detail.title
+                username = detail.username
+                password = detail.password
+                url = detail.url
+                notes = detail.notes
+            }
+        }
+        .onDisappear {
+            title = ""
+            username = ""
+            password = ""
+            url = ""
+            notes = ""
+            tab.error = nil
+        }
+    }
+
+    private var fields: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 9) {
+            GridRow {
+                Text("Title").gridColumnAlignment(.trailing)
+                HStack(spacing: 6) {
+                    TextField("", text: $title)
+                        .accessibilityLabel("Title")
+                    EntryIconPicker(
+                        tab: tab, original: request.detail?.icon, change: $iconChange,
+                        importing: $importingIcon, importFailed: $iconImportFailed
+                    )
                 }
             }
-            .onDisappear {
-                title = ""; username = ""; password = ""; url = ""; notes = ""
-                tab.error = nil
+            GridRow {
+                Text("Username")
+                TextField("", text: $username)
+                    .accessibilityLabel("Username")
             }
+            GridRow {
+                Text("Password")
+                passwordField
+            }
+            GridRow {
+                Text("Website")
+                TextField("", text: $url)
+                    .accessibilityLabel("Website")
+            }
+            GridRow(alignment: .top) {
+                Text("Notes").padding(.top, 5)
+                TextEditor(text: $notes)
+                    .scrollContentBackground(.hidden)
+                    .padding(3)
+                    .frame(height: 90)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 5))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 5)
+                            .strokeBorder(.secondary.opacity(0.22))
+                            .allowsHitTesting(false)
+                    }
+                    .accessibilityLabel("Notes")
+            }
+        }
+        .font(.callout)
+        .textFieldStyle(.roundedBorder)
+    }
+
+    private var passwordField: some View {
+        HStack(spacing: 6) {
+            Group {
+                if showPassword { TextField("", text: $password).autocorrectionDisabled() }
+                else { SecureField("", text: $password) }
+            }
+            .accessibilityLabel("Password")
+
+            Button { showPassword.toggle() } label: {
+                Image(systemName: showPassword ? "eye.slash" : "eye")
+                    .frame(width: 18)
+            }
+            .accessibilityLabel(showPassword ? "Hide password" : "Show password")
+            .help(showPassword ? "Hide password" : "Show password")
+
+            Button("Generate") {
+                Task {
+                    if let result = try? await tab.call("generate"), let value = result["password"] as? String {
+                        password = value
+                    }
+                }
+            }
+            .help("Generate a password")
+        }
     }
 }
 
