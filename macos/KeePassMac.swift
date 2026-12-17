@@ -905,26 +905,18 @@ struct VaultContent: View {
     private var detailWidth: CGFloat { max(235, floor(windowWidth / 2)) }
 
     var body: some View {
-        Group {
-            if tab.unlocked { unlockedView }
-            else {
-                VaultCredentialsForm(tab: tab, unlockForEditing: unlockForEditing)
-                    .id(tab.generation)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            Group {
+                if tab.unlocked { unlockedView }
+                else {
+                    VaultCredentialsForm(tab: tab, unlockForEditing: unlockForEditing)
+                        .id(tab.generation)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            statusBar
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(spacing: 8) {
-                if tab.busy { ProgressView().controlSize(.mini) }
-                else { Image(systemName: tab.unlocked ? "checkmark.shield" : "lock") }
-                Text(tab.status).lineLimit(1)
-                Spacer()
-                if OneDriveAvailability.contains(tab.url) {
-                    OneDriveStatus(url: tab.url)
-                }
-            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 5).background(.bar)
-        }
         .sheet(item: $editor) { request in EditSheet(tab: tab, request: request) }
         .onChange(of: tab.unlocked) { _, value in
             if value { unlockForEditing = false }
@@ -936,6 +928,23 @@ struct VaultContent: View {
         .confirmationDialog("Move this entry to the database recycle bin?", isPresented: $confirmTrash, titleVisibility: .visible) {
             Button("Move to Recycle Bin", role: .destructive) { Task { await tab.trash() } }
         } message: { Text("Use another KeePass client to restore this entry from the database recycle bin.") }
+    }
+
+    private var statusBar: some View {
+        HStack(spacing: 8) {
+            if tab.busy { ProgressView().controlSize(.mini) }
+            else { Image(systemName: tab.unlocked ? "checkmark.shield" : "lock") }
+            Text(tab.status).lineLimit(1)
+            Spacer()
+            if OneDriveAvailability.contains(tab.url) {
+                OneDriveStatus(url: tab.url)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(.bar)
     }
 
     var unlockedView: some View {
@@ -964,6 +973,50 @@ struct VaultContent: View {
             .navigationSplitViewColumnWidth(min: 124, ideal: 150, max: compactLayout ? 166 : 280)
             .toolbar(removing: .sidebarToggle)
         } content: {
+            entryList
+                .focusedSceneValue(\.vaultSearch, $searchFocused)
+                .navigationSplitViewColumnWidth(min: 190, ideal: compactLayout ? 250 : 278, max: .infinity)
+                .toolbar {
+                    ToolbarItem {
+                        if !tab.readOnly {
+                            Button { editor = EditRequest() } label: {
+                                Label("New Entry", systemImage: "square.and.pencil")
+                            }
+                            .help("New Entry")
+                            .disabled(tab.busy)
+                        }
+                    }
+                }
+        } detail: {
+            Group {
+                if let detail = tab.detail {
+                    EntryDetailView(detail: detail, tab: tab, edit: beginEditing, trash: { confirmTrash = true })
+                        .id(detail.id)
+                } else {
+                    ContentUnavailableView("No Entry Selected", systemImage: "key.horizontal")
+                }
+            }
+            .navigationSplitViewColumnWidth(detailWidth)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .disabled(tab.busy)
+    }
+
+    private var entryList: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                TextField("Search entries", text: $tab.query)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($searchFocused)
+                Text(tab.entries.count == 1 ? "1 entry" : "\(tab.entries.count) entries")
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .padding(6)
+            .background(.bar)
+
             List(selection: $tab.selected) {
                 ForEach(tab.entries) { entry in
                     HStack(spacing: 6) {
@@ -991,46 +1044,7 @@ struct VaultContent: View {
                     ContentUnavailableView.search(text: tab.query)
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                HStack(spacing: 8) {
-                    TextField("Search entries", text: $tab.query)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($searchFocused)
-                    Text(tab.entries.count == 1 ? "1 entry" : "\(tab.entries.count) entries")
-                        .font(.caption2)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .padding(6)
-                .background(.bar)
-            }
-            .focusedSceneValue(\.vaultSearch, $searchFocused)
-            .navigationSplitViewColumnWidth(min: 190, ideal: compactLayout ? 250 : 278, max: .infinity)
-            .toolbar {
-                ToolbarItem {
-                    if !tab.readOnly {
-                        Button { editor = EditRequest() } label: {
-                            Label("New Entry", systemImage: "square.and.pencil")
-                        }
-                        .help("New Entry")
-                        .disabled(tab.busy)
-                    }
-                }
-            }
-        } detail: {
-            Group {
-                if let detail = tab.detail {
-                    EntryDetailView(detail: detail, tab: tab, edit: beginEditing, trash: { confirmTrash = true })
-                        .id(detail.id)
-                } else {
-                    ContentUnavailableView("No Entry Selected", systemImage: "key.horizontal")
-                }
-            }
-            .navigationSplitViewColumnWidth(detailWidth)
         }
-        .navigationSplitViewStyle(.balanced)
-        .disabled(tab.busy)
     }
 
     private func beginEditing() {
