@@ -36,7 +36,12 @@ Homebrew cask does not remove Gatekeeper checks. Do not disable Gatekeeper globa
 - Create databases, search titles/usernames/websites, add/edit entries, generate
   random passwords and move entries to the database recycle bin.
 - Choose standard or existing custom icons for entries, or import a local image.
-- Preserve custom fields, entry history and attachments when editing regular fields.
+- Browse **Entry History** and reveal or copy individual fields from a previous version.
+  **Restore Version** restores the fields, icon and attachment references in place.
+  The previous current entry stays in history, and the usual encrypted backup runs.
+- Click a file under **Attachments** to preview images, PDFs or UTF-8 text in memory.
+  **Save As** writes a separate, unencrypted copy to a new file you choose.
+  Read-only mode allows preview and export, and disables restoring versions.
 - Reveal/copy credentials; clear app-owned clipboard contents after 30 seconds.
 - Independent database-engine process per vault, terminated when that vault locks.
 - Lock current vault with Cmd+L; lock every vault with Cmd+Shift+L.
@@ -73,9 +78,10 @@ not support them. Use your existing cloud provider to move the encrypted file.
 ## Current limits
 
 No browser extension, AutoFill provider, Touch ID unlock, YubiKey challenge-response,
-database merge, TOTP generator, passkey operation, group editor, or attachment/history
-viewer yet. KeePass field references are displayed literally; they are not resolved.
-Use another KeePass client to restore recycle-bin entries or inspect entry history.
+database merge, TOTP generator, passkey operation, group editor or attachment editor.
+Previews support files up to 12 MiB and UTF-8 text up to 1 MiB. For larger files
+or other formats, use Save As. KeePass field references are displayed literally.
+Use another KeePass client to restore recycle-bin entries.
 The editor supports standard text fields and entry icons.
 
 Clipboard managers and Universal Clipboard can retain copied values outside this
@@ -123,7 +129,7 @@ KDBX encryption and parsing come from PyKeePass and its dependencies, not a cust
 cryptographic implementation. The backend runs offline; website fields never
 trigger favicon downloads or automatic navigation.
 
-Tests cover KDBX compatibility, metadata and history retention, rolling backups,
+Tests cover KDBX compatibility, attachment export, history restoration, rolling backups,
 read-only enforcement, failed writes, conflict detection, and independent sessions.
 
 ## License

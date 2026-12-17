@@ -1,4 +1,4 @@
-"""KDBX operations. No application-specific encryption or plaintext exports."""
+"""KDBX operations. Attachment exports require an explicit destination."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import secrets
 import stat
 import string
 import tempfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -160,6 +161,98 @@ class Vault:
         if entry is None:
             raise VaultError("This entry no longer exists.")
         return entry
+
+    @staticmethod
+    def version(entry, index):
+        # Versions are appended in KDBX order. Timestamps need not be unique.
+        history = entry.history
+        if type(index) is not int or not 0 <= index < len(history):
+            raise VaultError("This version is no longer available.")
+        return history[index]
+
+    def restore_version(self, entry_id, index, backup_count=1):
+        def change(database):
+            entry = database.find_entries(uuid=UUID(entry_id), first=True)
+            if entry is None:
+                raise VaultError("This entry no longer exists.")
+            source = self.version(entry, index)
+            if source.uuid != entry.uuid or source._element.find("History") is not None:
+                raise VaultError("This version does not belong to the selected entry.")
+            # Restore the whole record, including protected fields, references,
+            # expiry, tags, custom icons and unknown extensions. Keep its location
+            # and the entire timeline, including a snapshot of the current state.
+            restored = copy.deepcopy(source._element)
+            current = entry._element
+            location = current.find("Times/LocationChanged")
+            times = restored.find("Times")
+            if times is None or times.find("LastModificationTime") is None:
+                raise VaultError("This version has no modification time and cannot be restored.")
+            if location is not None:
+                old_location = times.find("LocationChanged")
+                if old_location is not None:
+                    times.remove(old_location)
+                times.append(copy.deepcopy(location))
+            entry.save_history()
+            restored.append(current.find("History"))
+            current.getparent().replace(current, restored)
+            entry._element = restored
+            entry.touch(modify=True)
+            return entry_id
+
+        return self._transaction(change, backup_count)
+
+    def attachment_chunks(self, entry, index):
+        # PyKeePass's default attachment search excludes historical entries.
+        # Resolve just this entry's reference, never a caller-supplied binary ID.
+        files = entry._element.findall("Binary")
+        if type(index) is not int or not 0 <= index < len(files):
+            raise VaultError("This attachment is no longer available.")
+        try:
+            ref = int(files[index].find("Value").get("Ref"))
+            if ref < 0:
+                raise ValueError
+            if self.db.version >= (4, 0):
+                # Each KDBX 4 inner-header binary starts with one flag byte.
+                data = self.db.payload.inner_header.binary[ref].data
+                if not data:
+                    raise ValueError
+                yield memoryview(data)[1:]
+                return
+
+            # KDBX 3 stores optionally compressed blobs in Meta, keyed by ID.
+            blob = self.db.tree.find(f"./Meta/Binaries/Binary[@ID='{ref}']")
+            if blob is None:
+                raise ValueError
+            data = base64.b64decode("".join((blob.text or "").split()), validate=True)
+            if blob.get("Compressed") != "True":
+                yield data
+                return
+            stream = zlib.decompressobj(zlib.MAX_WBITS | 32)
+            for start in range(0, len(data), 65536):
+                chunk = data[start : start + 65536]
+                while chunk:
+                    yield stream.decompress(chunk, 262144)
+                    chunk = stream.unconsumed_tail
+            if not stream.eof or stream.unused_data:
+                raise ValueError
+        except (AttributeError, KeyError, TypeError, ValueError, IndexError, zlib.error):
+            raise VaultError("The attachment is missing or damaged.") from None
+
+    def export_attachment(self, entry, index, destination):
+        # Never interpret the embedded filename as a path or overwrite an existing file.
+        try:
+            fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                with os.fdopen(fd, "wb") as output:
+                    for chunk in self.attachment_chunks(entry, index):
+                        output.write(chunk)
+            except BaseException:
+                Path(destination).unlink(missing_ok=True)
+                raise
+        except FileExistsError:
+            raise VaultError("That file already exists. Choose a new name.") from None
+        except OSError:
+            raise VaultError("Could not save the attachment. Try another location.") from None
 
     def save_entry(
         self,
@@ -328,7 +421,9 @@ class Vault:
         except FileNotFoundError:
             existing = None
         if existing is not None and not stat.S_ISREG(existing.st_mode):
-            raise VaultError("The rolling backup location is not a regular file. Saving was stopped.")
+            raise VaultError(
+                "The rolling backup location is not a regular file. Saving was stopped."
+            )
 
         if backup_count > 1 and existing is not None:
             previous = backup.read_bytes()

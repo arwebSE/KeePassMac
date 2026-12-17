@@ -89,6 +89,8 @@ final class EngineBridge {
 
     private func receive(_ data: Data) {
         buffer.append(data)
+        // Large attachment replies span many reads. Scan each partial chunk only once.
+        guard data.contains(0x0a) else { return }
         while let end = buffer.firstIndex(of: 0x0a) {
             let line = buffer[..<end]
             buffer.removeSubrange(...end)
@@ -242,7 +244,21 @@ struct EntryDetail: Identifiable, Decodable {
     var icon: VaultIconReference?
     var custom: [String: String]
     var history: Int
-    var attachments: Int
+    var attachments: [EntryAttachment]
+}
+
+struct EntryAttachment: Identifiable, Decodable {
+    let id: Int
+    let name: String
+}
+
+struct EntryVersion: Identifiable, Decodable {
+    let id: Int
+    let modified: Double?
+    var label: String {
+        let date = modified.map { Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .standard) }
+        return "#\(id + 1)  ·  \(date ?? "Unknown date")"
+    }
 }
 
 func decode<T: Decodable>(_ type: T.Type, _ value: Any) throws -> T {
@@ -414,6 +430,27 @@ final class VaultTab: ObservableObject, Identifiable {
             }
             return false
         }
+    }
+
+    func restore(entry: String, version: Int) async throws {
+        guard unlocked, !readOnly, !busy, selected == entry else {
+            throw KeePassMacError("Reopen this entry in an editable vault.")
+        }
+        let token = generation
+        busy = true
+        status = "Restoring entry…"
+        defer { if token == generation { busy = false } }
+        do {
+            _ = try await call("restore", ["entry": entry, "version": version, "backup_count": backupRetentionCount])
+        } catch {
+            if token == generation { status = "Entry not restored" }
+            throw error
+        }
+        guard token == generation else { return }
+        query = ""
+        selected = entry
+        await refresh()
+        if token == generation { status = "Entry restored · previous version kept in history" }
     }
 
     func trash() async {
@@ -1266,6 +1303,7 @@ struct EntryDetailView: View {
     @ObservedObject var tab: VaultTab
     var edit: () -> Void
     var trash: () -> Void
+    @State private var showingHistory = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -1280,33 +1318,21 @@ struct EntryDetailView: View {
                         .foregroundStyle(.secondary)
                         .labelStyle(.titleAndIcon)
                 }
-                VStack(spacing: 0) {
-                    CredentialRow(title: "Username", value: detail.username, secret: false)
-                    Divider().padding(.horizontal, 12)
-                    CredentialRow(
-                        title: "Password", value: detail.password, secret: true,
-                        emptyText: "No password saved"
-                    )
-                    Divider().padding(.horizontal, 12)
-                    CredentialRow(title: "Website", value: detail.url, secret: false)
-                }.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 11))
-                if !detail.notes.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Notes").font(.headline)
-                        Text(detail.notes).textSelection(.enabled).lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                if !detail.custom.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(detail.custom.keys.sorted(), id: \.self) { key in
-                            CredentialRow(title: key, value: detail.custom[key] ?? "", secret: true)
+                EntryFields(detail: detail)
+                AttachmentList(tab: tab, detail: detail)
+                if detail.history > 0 {
+                    Button { showingHistory = true } label: {
+                        HStack {
+                            Label("Entry History", systemImage: "clock.arrow.circlepath")
+                            Spacer()
+                            Text("\(detail.history)").monospacedDigit().foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                         }
-                    }.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 11))
-                }
-                if detail.attachments > 0 || detail.history > 0 {
-                    Label("\(detail.attachments) attachments · \(detail.history) history versions", systemImage: "clock.arrow.circlepath")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("Preserved in your database. Viewing tools are coming later.").font(.caption).foregroundStyle(.tertiary)
+                        .padding(.horizontal, 11).padding(.vertical, 9)
+                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 HStack {
                     Button(tab.readOnly ? "Unlock for Editing…" : "Edit Entry…", action: edit)
@@ -1320,7 +1346,354 @@ struct EntryDetailView: View {
                 .disabled(tab.busy)
             }.padding(14).frame(maxWidth: 780, alignment: .leading).frame(maxWidth: .infinity)
         }
+        .sheet(isPresented: $showingHistory) {
+            EntryHistorySheet(tab: tab, entry: detail.id)
+        }
         .onChange(of: tab.selected) { _, _ in store.clearClipboard() }
+    }
+}
+
+private struct EntryFields: View {
+    let detail: EntryDetail
+
+    var body: some View {
+        VStack(spacing: 0) {
+            CredentialRow(title: "Username", value: detail.username, secret: false)
+            Divider().padding(.horizontal, 12)
+            CredentialRow(
+                title: "Password", value: detail.password, secret: true,
+                emptyText: "No password saved"
+            )
+            Divider().padding(.horizontal, 12)
+            CredentialRow(title: "Website", value: detail.url, secret: false)
+        }.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 11))
+        if !detail.notes.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Notes").font(.headline)
+                Text(detail.notes).textSelection(.enabled).lineSpacing(4).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        if !detail.custom.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(detail.custom.keys.sorted(), id: \.self) { key in
+                    CredentialRow(title: key, value: detail.custom[key] ?? "", secret: true)
+                }
+            }.background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 11))
+        }
+    }
+}
+
+private struct AttachmentList: View {
+    @ObservedObject var tab: VaultTab
+    let detail: EntryDetail
+    var version: Int?
+    @State private var selected: EntryAttachment?
+
+    var body: some View {
+        if !detail.attachments.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Attachments").font(.headline)
+                VStack(spacing: 0) {
+                    ForEach(detail.attachments) { file in
+                        if file.id != 0 { Divider().padding(.leading, 35) }
+                        Button { selected = file } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "paperclip").foregroundStyle(.blue)
+                                Text(file.name).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 11).padding(.vertical, 9)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("View or save \(file.name)")
+                    }
+                }
+                .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+            }
+            .sheet(item: $selected) { file in
+                AttachmentSheet(tab: tab, entry: detail.id, version: version, file: file)
+            }
+        }
+    }
+}
+
+// Render locally, without handing a decrypted file to another application.
+private enum AttachmentPreview {
+    case image(CGImage, Int)
+    case text(String)
+    case unavailable(String)
+
+    static func render(_ data: Data, page: Int) -> Self {
+        if data.isEmpty { return .unavailable("This file is empty.") }
+        if data.starts(with: "%PDF-".utf8), let provider = CGDataProvider(data: data as CFData),
+           let pdf = CGPDFDocument(provider), let sheet = pdf.page(at: page) {
+            let box = sheet.getBoxRect(.cropBox)
+            let scale = 1800 / max(box.width, box.height)
+            let size = CGSize(width: box.width * scale, height: box.height * scale)
+            let rotated = sheet.rotationAngle % 180 != 0
+            let rect = CGRect(x: 0, y: 0, width: rotated ? size.height : size.width,
+                              height: rotated ? size.width : size.height)
+            if rect.width.isFinite, rect.height.isFinite, rect.width >= 1, rect.height >= 1,
+               let context = CGContext(data: nil, width: Int(rect.width), height: Int(rect.height),
+                    bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
+                context.setFillColor(gray: 1, alpha: 1)
+                context.fill(rect)
+                context.concatenate(sheet.getDrawingTransform(.cropBox, rect: rect, rotate: 0,
+                                                               preserveAspectRatio: true))
+                context.drawPDFPage(sheet)
+                if let image = context.makeImage() { return .image(image, pdf.numberOfPages) }
+            }
+        } else if let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let type = CGImageSourceGetType(source), UTType(type as String)?.conforms(to: .image) == true {
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2400]
+            if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return .image(image, 1)
+            }
+        } else if data.count <= 1024 * 1024, !data.contains(0), let text = String(data: data, encoding: .utf8) {
+            return .text(text)
+        }
+        return .unavailable("Preview unavailable. Save a copy to view this file.")
+    }
+}
+
+private struct AttachmentSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var tab: VaultTab
+    let entry: String
+    let version: Int?
+    let file: EntryAttachment
+    @State private var preview: AttachmentPreview?
+    @State private var page = 1
+    @State private var zoomed = false
+    @State private var data: Data?
+    @State private var exporting = false
+    @State private var panel: NSSavePanel?
+    @State private var error: String?
+
+    private var request: [String: Any] {
+        var values: [String: Any] = ["entry": entry, "index": file.id]
+        if let version { values["version"] = version }
+        return values
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Image(systemName: "paperclip").foregroundStyle(.blue)
+                Text(verbatim: file.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if case .image = preview {
+                    Button { zoomed.toggle() } label: {
+                        Image(systemName: zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass")
+                    }
+                    .help(zoomed ? "Fit to window" : "Zoom in")
+                }
+                if let data {
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Group {
+                switch preview {
+                case .image(let image, let count):
+                    VStack {
+                        ScrollView([.horizontal, .vertical]) {
+                            let scale: CGFloat = zoomed ? 3 : 1
+                            let height: CGFloat = count > 1 ? 228 : 262
+                            let fit = min(456 / CGFloat(image.width), height / CGFloat(image.height))
+                            Image(decorative: image, scale: 2).resizable()
+                                .frame(width: CGFloat(image.width) * fit * scale,
+                                       height: CGFloat(image.height) * fit * scale)
+                                .frame(minWidth: 456, minHeight: height)
+                        }
+                        if count > 1 {
+                            HStack {
+                                Button("Previous") { page -= 1 }.disabled(page <= 1)
+                                Text("\(page) of \(count)").monospacedDigit()
+                                Button("Next") { page += 1 }.disabled(page >= count)
+                            }.controlSize(.small)
+                        }
+                    }
+                case .text(let text):
+                    ScrollView {
+                        Text(verbatim: text).font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    }
+                case .unavailable(let message):
+                    Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
+                case nil: ProgressView().controlSize(.small)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
+            if let error { Text(error).font(.callout).foregroundStyle(.red) }
+            HStack {
+                Button("Save As…") { Task { await export() } }
+                    .disabled(exporting || preview == nil)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).disabled(exporting)
+            }
+        }
+        .padding(20).frame(width: 510, height: 396)
+        .interactiveDismissDisabled(exporting)
+        .task(id: page) { await load() }
+        .onChange(of: tab.unlocked) { _, unlocked in
+            if !unlocked { panel?.cancel(nil); data = nil; preview = nil; dismiss() }
+        }
+        .onDisappear { panel?.cancel(nil); data = nil; preview = nil }
+    }
+
+    private func load() async {
+        let token = tab.generation
+        let number = page
+        do {
+            let bytes: Data
+            if let data { bytes = data }
+            else {
+                let result = try await tab.call("attachment", request)
+                guard tab.generation == token, !Task.isCancelled else { return }
+                if result["tooLarge"] as? Bool == true {
+                    preview = .unavailable("Files over 12 MB can be saved without a preview.")
+                    return
+                }
+                guard let encoded = result["data"] as? String,
+                      let decoded = await Task.detached(operation: { Data(base64Encoded: encoded) }).value
+                else { throw KeePassMacError("Could not read the attachment.") }
+                bytes = decoded
+            }
+            let rendered = await Task.detached { AttachmentPreview.render(bytes, page: number) }.value
+            guard tab.generation == token, !Task.isCancelled else { return }
+            data = bytes
+            preview = rendered
+        } catch {
+            if tab.generation == token, !Task.isCancelled { preview = .unavailable(error.localizedDescription) }
+        }
+    }
+
+    private func export() async {
+        guard tab.unlocked, !exporting else { return }
+        let token = tab.generation
+        let save = NSSavePanel()
+        let name = (file.name as NSString).lastPathComponent
+            .components(separatedBy: CharacterSet.controlCharacters.union(CharacterSet(charactersIn: ":")))
+            .joined(separator: "-")
+        save.nameFieldStringValue = name.isEmpty || name.hasPrefix(".") ? "Attachment" : name
+        save.message = "This copy will be outside the encrypted database. Choose a new filename."
+        save.prompt = "Save Copy"
+        panel = save
+        exporting = true
+        error = nil
+        defer { exporting = false; panel = nil }
+        guard await save.begin() == .OK, let destination = save.url, tab.generation == token else { return }
+        var values = request
+        values["destination"] = destination.path
+        do {
+            _ = try await tab.call("export_attachment", values)
+            guard tab.generation == token else { return }
+            tab.status = "Attachment saved"
+            dismiss()
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct EntryHistorySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var tab: VaultTab
+    let entry: String
+    @State private var versions: [EntryVersion] = []
+    @State private var selection = -1
+    @State private var snapshot: EntryDetail?
+    @State private var error: String?
+    @State private var confirming = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Entry History", systemImage: "clock.arrow.circlepath").font(.headline)
+                Spacer()
+                if !versions.isEmpty {
+                    Picker("Version", selection: $selection) {
+                        ForEach(versions) { version in
+                            Text(version.label).tag(version.id)
+                        }
+                    }.labelsHidden().fixedSize()
+                }
+            }
+            Divider()
+            Group {
+                if let snapshot {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                VaultIcon(image: tab.customIcon(for: snapshot.icon), reference: snapshot.icon,
+                                          fallback: "key", size: 18).foregroundStyle(.blue)
+                                Text(snapshot.title).font(.title3.bold()).textSelection(.enabled)
+                            }
+                            EntryFields(detail: snapshot)
+                            AttachmentList(tab: tab, detail: snapshot, version: selection)
+                        }.padding(.trailing, 6).padding(.vertical, 2)
+                    }.id(selection).scrollIndicators(.visible)
+                } else if error == nil { ProgressView().controlSize(.small) }
+                else { Spacer() }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let error { Text(error).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true) }
+            Divider()
+            HStack {
+                if tab.readOnly {
+                    Label("Read-only", systemImage: "eye").foregroundStyle(.secondary)
+                } else {
+                    Button("Restore Version…") { confirming = true }.disabled(snapshot == nil)
+                }
+                if tab.busy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20).frame(width: 498, height: 406)
+        .disabled(tab.busy)
+        .interactiveDismissDisabled(tab.busy)
+        .task {
+            do {
+                let result = try await tab.call("history", ["entry": entry])
+                let items = try decode([EntryVersion].self, result["versions"] ?? [])
+                guard !Task.isCancelled else { return }
+                guard let first = items.first else { throw KeePassMacError("No previous versions.") }
+                selection = first.id
+                versions = items
+            } catch { self.error = error.localizedDescription }
+        }
+        .onChange(of: tab.unlocked) { _, unlocked in
+            if !unlocked { snapshot = nil; versions = []; dismiss() }
+        }
+        .task(id: selection) {
+            guard selection >= 0 else { return }
+            let requested = selection
+            error = nil
+            snapshot = nil
+            do {
+                let response = try await tab.call("detail", ["entry": entry, "version": requested])
+                guard !Task.isCancelled, selection == requested, tab.unlocked else { return }
+                snapshot = try decode(EntryDetail.self, response)
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+        .alert("Restore this version?", isPresented: $confirming) {
+            Button("Cancel", role: .cancel) {}
+            Button("Restore") {
+                let index = selection
+                Task {
+                    do {
+                        try await tab.restore(entry: entry, version: index)
+                        dismiss()
+                    } catch { self.error = error.localizedDescription }
+                }
+            }
+        } message: {
+            Text("This replaces the current fields, icon and attachments. The current entry will be kept in history.")
+        }
     }
 }
 

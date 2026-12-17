@@ -6,6 +6,7 @@ Each opened database is an independent session. The native UI owns pipe handles.
 
 from __future__ import annotations
 
+import base64
 import json
 import sys
 import uuid
@@ -20,7 +21,7 @@ class Engine:
     def dispatch(self, request):
         command = request["command"]
         if command == "ping":
-            return {"version": "1.1.3", "protocol": 1}
+            return {"version": "1.2.0", "protocol": 1}
         if command in ("open", "create"):
             if command == "create":
                 vault = Vault.create(request["path"], request["password"])
@@ -68,8 +69,40 @@ class Engine:
                     for entry in vault.entries(request.get("query", ""), request.get("group", ""))
                 ]
             }
-        if command == "detail":
-            entry = vault.entry(request["entry"])
+        if command == "restore":
+            return {
+                "entry": vault.restore_version(
+                    request["entry"], request["version"], request.get("backup_count", 1)
+                )
+            }
+        if command == "history":
+            versions = []
+            for i, item in enumerate(vault.entry(request["entry"]).history):
+                try:
+                    modified = item.mtime
+                except (ValueError, OverflowError):
+                    modified = None
+                versions.append(
+                    {
+                        "id": i,
+                        "title": item.title or "Untitled",
+                        "modified": modified.timestamp() if modified else None,
+                    }
+                )
+            return {"versions": versions[::-1]}
+        if command in ("detail", "attachment", "export_attachment"):
+            current = vault.entry(request["entry"])
+            entry = vault.version(current, request["version"]) if "version" in request else current
+            if command == "export_attachment":
+                vault.export_attachment(entry, request["index"], request["destination"])
+                return {}
+            if command == "attachment":
+                data = bytearray()
+                for chunk in vault.attachment_chunks(entry, request["index"]):
+                    if len(data) + len(chunk) > 12 * 1024 * 1024:
+                        return {"tooLarge": True}
+                    data.extend(chunk)
+                return {"data": base64.b64encode(data).decode("ascii")}
             return {
                 "id": str(entry.uuid),
                 "title": entry.title or "Untitled",
@@ -78,10 +111,13 @@ class Engine:
                 "url": entry.url or "",
                 "notes": entry.notes or "",
                 "group": entry.group.name or "General",
-                "custom": entry.custom_properties,
+                "custom": {key: value or "" for key, value in entry.custom_properties.items()},
                 "icon": icon_reference(entry),
-                "history": len(entry.history),
-                "attachments": len(entry.attachments),
+                "history": len(entry._element.findall("History/Entry")),
+                "attachments": [
+                    {"id": i, "name": item.findtext("Key") or "Attachment"}
+                    for i, item in enumerate(entry._element.findall("Binary"))
+                ],
             }
         if command == "save":
             icon = request.get("icon")

@@ -1,4 +1,4 @@
-KeePassMac 1.1.3
+KeePassMac 1.2.0
 
 KeePassMac is an independent project. It is neither affiliated with nor endorsed
 by the KeePass project.
