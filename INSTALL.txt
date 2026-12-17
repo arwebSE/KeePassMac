@@ -1,7 +1,7 @@
 KeePassMac 1.1.0
 
 KeePassMac is an independent project. It is neither affiliated with nor endorsed
-by the KeePass project or its developer, Dominik Reichl.
+by the KeePass project.
 
 Apple Silicon · macOS 15+
 Liquid Glass on macOS 26+. Standard native materials on macOS 15.

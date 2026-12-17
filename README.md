@@ -5,8 +5,7 @@ independent locking. SwiftUI, system blue, and real Liquid Glass on macOS 26+.
 Native material fallback on macOS 15.
 
 KeePassMac is an independent project for working with KeePass database files.
-It is neither affiliated with nor endorsed by the KeePass project or its developer,
-Dominik Reichl.
+It is neither affiliated with nor endorsed by the KeePass project.
 
 ## Run the app
 
