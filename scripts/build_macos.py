@@ -25,6 +25,7 @@ def main():
             "Build the native app on macOS with Xcode or its command-line tools installed."
         )
     root = Path(__file__).resolve().parents[1]
+    version = importlib.metadata.version("keepassmac-vault")
     destination = (args.output or root / "dist").resolve()
     destination.mkdir(parents=True, exist_ok=True)
     build = root / "build" / "release"
@@ -96,8 +97,8 @@ def main():
         "CFBundleDisplayName": "KeePassMac",
         "CFBundleExecutable": "KeePassMac",
         "CFBundleIdentifier": "org.keepassmac.app",
-        "CFBundleVersion": "1",
-        "CFBundleShortVersionString": "0.1.0",
+        "CFBundleVersion": version,
+        "CFBundleShortVersionString": version,
         "CFBundlePackageType": "APPL",
         "CFBundleIconFile": "KeePassMac.icns",
         "LSMinimumSystemVersion": "15.0",
@@ -141,7 +142,7 @@ def main():
     (resources / "build-info.json").write_text(
         json.dumps(
             {
-                "version": "0.1.0",
+                "version": version,
                 "architecture": architecture,
                 "python": platform.python_version(),
                 "pykeepass": importlib.metadata.version("pykeepass"),
@@ -167,7 +168,7 @@ def main():
         shutil.copytree(shipped, staging / shipped.name, symlinks=True)
         (staging / "Applications").symlink_to("/Applications")
         shutil.copyfile(root / "INSTALL.txt", staging / "Read me first.txt")
-        dmg = destination / f"KeePassMac-0.1.0-macos-{architecture}.dmg"
+        dmg = destination / f"KeePassMac-{version}-macos-{architecture}.dmg"
         run(
             "hdiutil",
             "create",

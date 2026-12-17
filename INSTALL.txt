@@ -1,4 +1,4 @@
-KeePassMac 0.1 — early prototype
+KeePassMac 1.0.0
 
 Apple Silicon · macOS 15+
 Liquid Glass on macOS 26+. Standard native materials on macOS 15.

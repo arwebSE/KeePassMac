@@ -654,20 +654,24 @@ final class Store: ObservableObject {
         clearClipboard()
     }
 
-    func copy(_ value: String) {
+    func copy(_ value: String) -> Bool {
         clipboardTask?.cancel()
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         // Concealed/transient markers let cooperating clipboard tools avoid keeping secrets.
         pasteboard.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         pasteboard.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
-        pasteboard.setString(value, forType: .string)
+        guard pasteboard.setString(value, forType: .string) else {
+            clipboardCount = nil
+            return false
+        }
         clipboardCount = pasteboard.changeCount
         clipboardTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
             self?.clearClipboard()
         }
         current?.status = "Copied · clipboard clears in 30 seconds"
+        return true
     }
 
     func clearClipboard() {
@@ -1248,7 +1252,7 @@ struct EntryDetailView: View {
                     Divider().padding(.horizontal, 12)
                     CredentialRow(
                         title: "Password", value: detail.password, secret: true,
-                        emptyText: "No password saved", copyOnClick: true
+                        emptyText: "No password saved"
                     )
                     Divider().padding(.horizontal, 12)
                     CredentialRow(title: "Website", value: detail.url, secret: false)
@@ -1289,16 +1293,25 @@ struct EntryDetailView: View {
 
 struct CredentialRow: View {
     @EnvironmentObject var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var title: String
     var value: String
     var secret: Bool
     var emptyText = "—"
-    var copyOnClick = false
     @State private var revealed = false
+    @State private var copyFeedback: UUID?
+
+    private var confirmation: String { "\(title) copied" }
 
     private var fieldLabel: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            if copyFeedback != nil {
+                Label(confirmation, systemImage: "checkmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+            } else {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+            }
             if secret && !value.isEmpty && !revealed {
                 Text("••••••••••••••••").font(.system(.body, design: .monospaced))
             } else {
@@ -1311,8 +1324,8 @@ struct CredentialRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            if copyOnClick && !value.isEmpty {
-                Button { store.copy(value) } label: {
+            if !value.isEmpty {
+                Button(action: copy) {
                     fieldLabel
                         .padding(.leading, 12)
                         .padding(.vertical, 9)
@@ -1334,7 +1347,7 @@ struct CredentialRow: View {
                     .help(revealed ? "Hide \(title.lowercased())" : "Show \(title.lowercased())")
             }
             if !secret || !value.isEmpty {
-                Button { store.copy(value) } label: { Image(systemName: "doc.on.doc") }
+                Button(action: copy) { Image(systemName: "doc.on.doc") }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Copy \(title.lowercased())")
                     .help("Copy \(title.lowercased()) for 30 seconds")
@@ -1342,7 +1355,28 @@ struct CredentialRow: View {
             }
         }
         .padding(.trailing, 12)
-        .onChange(of: value) { _, _ in revealed = false }
+        .background {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color.accentColor.opacity(copyFeedback == nil ? 0 : 0.17))
+                .padding(.horizontal, 3)
+                .padding(.vertical, 2)
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: copyFeedback != nil)
+        .task(id: copyFeedback) {
+            guard let feedback = copyFeedback else { return }
+            do { try await Task.sleep(for: .milliseconds(1600)) } catch { return }
+            if copyFeedback == feedback { copyFeedback = nil }
+        }
+        .onChange(of: value) { _, _ in
+            revealed = false
+            copyFeedback = nil
+        }
+    }
+
+    private func copy() {
+        guard !value.isEmpty, store.copy(value) else { return }
+        copyFeedback = UUID()
+        AccessibilityNotification.Announcement(confirmation).post()
     }
 }
 

@@ -20,7 +20,7 @@ class Engine:
     def dispatch(self, request):
         command = request["command"]
         if command == "ping":
-            return {"version": "0.1.0", "protocol": 1}
+            return {"version": "1.0.0", "protocol": 1}
         if command in ("open", "create"):
             if command == "create":
                 vault = Vault.create(request["path"], request["password"])
