@@ -1,81 +1,118 @@
 import AppKit
+import SwiftUI
 
 func rgb(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, alpha: CGFloat = 1) -> NSColor {
     NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
 }
 
 func rounded(_ rect: CGRect, radius: CGFloat) -> NSBezierPath {
-    NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+    NSBezierPath(cgPath: RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect).cgPath)
 }
 
-func drawIcon() {
-    let tile = rounded(CGRect(x: 48, y: 48, width: 928, height: 928), radius: 218)
-    NSGradient(
-        starting: rgb(0.22, 0.68, 1),
-        ending: rgb(0.09, 0.22, 0.61)
-    )!.draw(in: tile, angle: -63)
+func drawTile() {
+    let tile = rounded(CGRect(x: 86, y: 86, width: 852, height: 852), radius: 198)
+    let shadow = NSShadow()
+    shadow.shadowColor = rgb(0.02, 0.06, 0.18, alpha: 0.42)
+    shadow.shadowOffset = CGSize(width: 0, height: -15)
+    shadow.shadowBlurRadius = 29
+
+    NSGraphicsContext.saveGraphicsState()
+    shadow.set()
+    rgb(0.04, 0.12, 0.35).setFill()
+    tile.fill()
+    NSGraphicsContext.restoreGraphicsState()
+
+    NSGradient(colors: [rgb(0.18, 0.48, 0.95), rgb(0.08, 0.25, 0.69), rgb(0.035, 0.10, 0.32)])!
+        .draw(in: tile, angle: -65)
 
     NSGraphicsContext.saveGraphicsState()
     tile.addClip()
-    NSGradient(
-        starting: rgb(0.68, 0.93, 1, alpha: 0.29),
-        ending: rgb(0.38, 0.67, 1, alpha: 0)
-    )!.draw(in: NSRect(x: 16, y: 322, width: 930, height: 758),
-           relativeCenterPosition: NSPoint(x: -0.40, y: 0.45))
+    NSGradient(starting: rgb(0.35, 0.80, 1, alpha: 0.55), ending: rgb(0.29, 0.64, 1, alpha: 0))!
+        .draw(in: tile.bounds, relativeCenterPosition: NSPoint(x: -0.64, y: 0.70))
     NSGraphicsContext.restoreGraphicsState()
 
-    let rim = rounded(CGRect(x: 50, y: 50, width: 924, height: 924), radius: 216)
-    rgb(0.84, 0.94, 1, alpha: 0.24).setStroke()
-    rim.lineWidth = 4
-    rim.stroke()
+    let rim = tile.copy() as! NSBezierPath
+    rim.windingRule = .evenOdd
+    rim.append(rounded(CGRect(x: 92, y: 92, width: 840, height: 840), radius: 194))
+    NSGradient(
+        starting: rgb(0.85, 0.95, 1, alpha: 0.50),
+        ending: rgb(0.44, 0.65, 1, alpha: 0.12)
+    )!.draw(in: rim, angle: -68)
+}
 
-    let shackle = NSBezierPath()
-    shackle.move(to: CGPoint(x: 350, y: 550))
-    shackle.line(to: CGPoint(x: 350, y: 649))
-    shackle.curve(to: CGPoint(x: 674, y: 649),
-                  controlPoint1: CGPoint(x: 350, y: 867),
-                  controlPoint2: CGPoint(x: 674, y: 867))
-    shackle.line(to: CGPoint(x: 674, y: 550))
-    shackle.lineWidth = 72
-    shackle.lineCapStyle = .round
+func keyProfile() -> NSBezierPath {
+    let key = NSBezierPath()
+    key.move(to: CGPoint(x: -306, y: 36))
+    key.line(to: CGPoint(x: -14, y: 47))
+    key.appendArc(withCenter: CGPoint(x: 148, y: 0), radius: 153,
+                  startAngle: 161, endAngle: 199, clockwise: true)
+    key.line(to: CGPoint(x: -172, y: -50))
+    key.curve(to: CGPoint(x: -187, y: -65),
+              controlPoint1: CGPoint(x: -181, y: -50), controlPoint2: CGPoint(x: -187, y: -56))
+    key.line(to: CGPoint(x: -187, y: -80))
+    key.curve(to: CGPoint(x: -201, y: -94),
+              controlPoint1: CGPoint(x: -187, y: -88), controlPoint2: CGPoint(x: -193, y: -94))
+    key.line(to: CGPoint(x: -237, y: -94))
+    key.curve(to: CGPoint(x: -252, y: -79),
+              controlPoint1: CGPoint(x: -245, y: -94), controlPoint2: CGPoint(x: -252, y: -87))
+    key.line(to: CGPoint(x: -252, y: -58))
+    key.line(to: CGPoint(x: -270, y: -58))
+    key.line(to: CGPoint(x: -270, y: -68))
+    key.curve(to: CGPoint(x: -284, y: -82),
+              controlPoint1: CGPoint(x: -270, y: -76), controlPoint2: CGPoint(x: -276, y: -82))
+    key.line(to: CGPoint(x: -307, y: -82))
+    key.curve(to: CGPoint(x: -325, y: -63),
+              controlPoint1: CGPoint(x: -317, y: -82), controlPoint2: CGPoint(x: -325, y: -74))
+    key.line(to: CGPoint(x: -325, y: 17))
+    key.curve(to: CGPoint(x: -306, y: 36),
+              controlPoint1: CGPoint(x: -325, y: 28), controlPoint2: CGPoint(x: -317, y: 36))
+    key.close()
+    key.append(NSBezierPath(ovalIn: CGRect(x: 83, y: -65, width: 130, height: 130)))
+    key.windingRule = .evenOdd
 
-    let face = rounded(CGRect(x: 270, y: 242, width: 484, height: 351), radius: 79)
-    let faceShadow = NSShadow()
-    faceShadow.shadowOffset = CGSize(width: 0, height: -22)
-    faceShadow.shadowBlurRadius = 42
-    faceShadow.shadowColor = rgb(0.01, 0.09, 0.33, alpha: 0.48)
+    let angle = 39 * CGFloat.pi / 180
+    let transform = AffineTransform(m11: cos(angle), m12: sin(angle), m21: -sin(angle),
+                                    m22: cos(angle), tX: 476, tY: 494)
+    key.transform(using: transform)
+    return key
+}
+
+func drawIcon() {
+    drawTile()
+
+    let vault = NSBezierPath(ovalIn: CGRect(x: 185, y: 185, width: 654, height: 654))
+    NSGradient(
+        starting: rgb(0.68, 0.86, 1, alpha: 0.31),
+        ending: rgb(0.08, 0.19, 0.44, alpha: 0.36)
+    )!.draw(in: vault, angle: -68)
+    let bezel = vault.copy() as! NSBezierPath
+    bezel.windingRule = .evenOdd
+    bezel.appendOval(in: CGRect(x: 198, y: 198, width: 628, height: 628))
+    NSGradient(
+        starting: rgb(0.89, 0.96, 1, alpha: 0.64),
+        ending: rgb(0.54, 0.73, 1, alpha: 0.22)
+    )!.draw(in: bezel, angle: -70)
+
+    let key = keyProfile()
+    let bevel = key.copy() as! NSBezierPath
+    bevel.transform(using: AffineTransform(translationByX: 0, byY: -17))
+
+    let shadow = NSShadow()
+    shadow.shadowColor = rgb(0.015, 0.04, 0.16, alpha: 0.58)
+    shadow.shadowOffset = CGSize(width: 0, height: -20)
+    shadow.shadowBlurRadius = 31
 
     NSGraphicsContext.saveGraphicsState()
-    faceShadow.set()
-    rgb(0.77, 0.88, 0.99).setStroke()
-    shackle.stroke()
-    rgb(0.69, 0.82, 0.98).setFill()
-    face.fill()
+    shadow.set()
+    rgb(0.60, 0.31, 0.07).setFill()
+    bevel.fill()
     NSGraphicsContext.restoreGraphicsState()
 
-    shackle.lineWidth = 30
-    rgb(0.98, 0.99, 1, alpha: 0.56).setStroke()
-    shackle.stroke()
-
-    NSGradient(
-        starting: rgb(0.98, 1, 1),
-        ending: rgb(0.66, 0.82, 0.99)
-    )!.draw(in: face, angle: -76)
-    rgb(1, 1, 1, alpha: 0.56).setStroke()
-    face.lineWidth = 4
-    face.stroke()
-
-    // Build the circular head and tapered stem on the same centerline.
-    let head = NSBezierPath(ovalIn: CGRect(x: 464, y: 394, width: 96, height: 96))
-    let stem = NSBezierPath()
-    stem.move(to: CGPoint(x: 493, y: 416))
-    stem.line(to: CGPoint(x: 531, y: 416))
-    stem.line(to: CGPoint(x: 544, y: 350))
-    stem.line(to: CGPoint(x: 480, y: 350))
-    stem.close()
-    rgb(0.10, 0.25, 0.51).setFill()
-    head.fill()
-    stem.fill()
+    NSGradient(colors: [rgb(1, 0.98, 0.78), rgb(1, 0.79, 0.37), rgb(0.91, 0.54, 0.15)])!
+        .draw(in: key, angle: -75)
+    key.lineWidth = 5
+    rgb(1, 0.94, 0.73, alpha: 0.58).setStroke()
+    key.stroke()
 }
 
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
