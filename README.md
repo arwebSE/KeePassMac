@@ -4,6 +4,12 @@ A native macOS interface for KeePass databases. Multiple vaults, separate keys,
 independent locking. SwiftUI, system blue, and real Liquid Glass on macOS 26+.
 Native material fallback on macOS 15.
 
+> [!WARNING]
+> **Use KeePassMac at your own risk.** The app is provided as is, without warranty.
+> To the extent permitted by law, its developers disclaim liability for database
+> corruption, data loss, and related damages. See sections 15 and 16 of the
+> [GPL license](LICENSE).
+
 KeePassMac is an independent project for working with KeePass database files.
 It is neither affiliated with nor endorsed by the KeePass project.
 
@@ -123,12 +129,6 @@ read-only enforcement, failed writes, conflict detection, and independent sessio
 ## License
 
 GPL-3.0-or-later. No feature gates or subscription code. See LICENSE and THIRD_PARTY.md.
-
-> [!WARNING]
-> **Use KeePassMac at your own risk.** The app is provided as is, without warranty.
-> To the extent permitted by law, its developers disclaim liability for database
-> corruption, data loss, and related damages. See sections 15 and 16 of the
-> [GPL license](LICENSE).
 
 Distribute the corresponding source alongside any binary release, including
 modifications and build instructions. SwiftUI and AppKit are system frameworks
