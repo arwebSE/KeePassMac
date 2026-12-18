@@ -1,6 +1,4 @@
-<img src="docs/icon.png" align="right" width="96" alt="">
-
-# KeePassMac
+# <img src="docs/icon.png" width="48" height="48" align="middle" alt=""> KeePassMac
 
 A native macOS password manager for **multiple KeePass databases**.
 
